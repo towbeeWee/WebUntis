@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { startOfDay, format, parse as parse$1 } from 'date-fns';
 
 const fieldContentRegExp = /^[\u0009\u0020-\u007e\u0080-\u00ff]+$/;
@@ -86,10 +85,10 @@ var WebUntisElementType = /* @__PURE__ */ ((WebUntisElementType2) => {
   return WebUntisElementType2;
 })(WebUntisElementType || {});
 
-var __defProp$1 = Object.defineProperty;
-var __defNormalProp$1 = (obj, key, value) => key in obj ? __defProp$1(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-var __publicField$1 = (obj, key, value) => {
-  __defNormalProp$1(obj, typeof key !== "symbol" ? key + "" : key, value);
+var __defProp = Object.defineProperty;
+var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+var __publicField = (obj, key, value) => {
+  __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
   return value;
 };
 const parse = (dateStr, formatStr, referenceDate, options) => {
@@ -107,16 +106,15 @@ const _Base = class _Base {
    * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
    */
   constructor(school, username, password, baseurl, identity = "Awesome", disableUserAgent = false) {
-    __publicField$1(this, "school");
-    __publicField$1(this, "schoolbase64");
-    __publicField$1(this, "username");
-    __publicField$1(this, "password");
-    __publicField$1(this, "baseurl");
-    __publicField$1(this, "cookies");
-    __publicField$1(this, "id");
-    __publicField$1(this, "sessionInformation");
-    __publicField$1(this, "anonymous");
-    __publicField$1(this, "axios");
+    __publicField(this, "school");
+    __publicField(this, "schoolbase64");
+    __publicField(this, "username");
+    __publicField(this, "password");
+    __publicField(this, "baseurl");
+    __publicField(this, "cookies");
+    __publicField(this, "id");
+    __publicField(this, "sessionInformation");
+    __publicField(this, "disableUserAgent");
     this.school = school;
     this.schoolbase64 = "_" + btoa(this.school);
     this.username = username;
@@ -125,30 +123,71 @@ const _Base = class _Base {
     this.cookies = [];
     this.id = identity;
     this.sessionInformation = {};
-    this.anonymous = false;
-    const additionalHeaders = {};
-    if (!disableUserAgent) {
-      additionalHeaders["User-Agent"] = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/61.0.3163.79 Safari/537.36";
+    this.disableUserAgent = disableUserAgent;
+  }
+  async _fetch(options) {
+    let fullUrl = options.url.startsWith("http") ? options.url : this.baseurl + options.url.replace(/^\//, "");
+    if (options.params) {
+      const urlObj = new URL(fullUrl);
+      for (const [key, value] of Object.entries(options.params)) {
+        if (value !== void 0 && value !== null) {
+          urlObj.searchParams.append(key, String(value));
+        }
+      }
+      fullUrl = urlObj.toString();
     }
-    this.axios = axios.create({
-      baseURL: this.baseurl,
-      maxRedirects: 0,
-      headers: {
-        "Cache-Control": "no-cache",
-        Pragma: "no-cache",
-        "X-Requested-With": "XMLHttpRequest",
-        ...additionalHeaders
-      },
-      validateStatus: function(status) {
-        return status >= 200 && status < 303;
+    const headers = {
+      "Cache-Control": "no-cache",
+      Pragma: "no-cache",
+      "X-Requested-With": "XMLHttpRequest",
+      ...options.headers || {}
+    };
+    if (!this.disableUserAgent && typeof navigator === "undefined") {
+      headers["User-Agent"] = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_12_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/61.0.3163.79 Safari/537.36";
+    }
+    if (options.data && !headers["Content-Type"]) {
+      headers["Content-Type"] = "application/json";
+    }
+    const fetchOptions = {
+      method: options.method,
+      headers,
+      body: options.data ? JSON.stringify(options.data) : void 0,
+      redirect: "manual"
+    };
+    const response = await fetch(fullUrl, fetchOptions);
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (e) {
+      try {
+        const clonedResponse = response.clone();
+        data = await clonedResponse.text();
+      } catch (e2) {
+      }
+    }
+    const setCookieHeaders = [];
+    response.headers.forEach((value, key) => {
+      if (key.toLowerCase() === "set-cookie") {
+        if (typeof response.headers.getSetCookie === "function") {
+          setCookieHeaders.push(...response.headers.getSetCookie());
+        } else {
+          setCookieHeaders.push(...value.split(/,(?=\s*[a-zA-Z0-9_-]+\s*=)/));
+        }
       }
     });
+    return {
+      status: response.status,
+      data,
+      headers: {
+        "set-cookie": setCookieHeaders.length > 0 ? setCookieHeaders : void 0
+      }
+    };
   }
   /**
    * Logout the current session
    */
   async logout() {
-    await this.axios({
+    await this._fetch({
       method: "POST",
       url: `/WebUntis/jsonrpc.do`,
       params: {
@@ -173,7 +212,7 @@ const _Base = class _Base {
    * > An application should always log out as soon as possible to free system resources on the server.
    */
   async login() {
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "POST",
       url: `/WebUntis/jsonrpc.do`,
       params: {
@@ -252,7 +291,7 @@ const _Base = class _Base {
   async getNewsWidget(date, validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/public/news/newsWidgetData`,
       params: {
@@ -270,12 +309,11 @@ const _Base = class _Base {
    * Get Inbox
    */
   async getInbox(validateSession = true) {
-    this._checkAnonymous();
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
     if (typeof this.sessionInformation.jwt_token != "string")
       await this._getJWT();
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/rest/view/v1/messages`,
       headers: {
@@ -286,11 +324,6 @@ const _Base = class _Base {
     if (typeof response.data !== "object")
       throw new Error("Server returned invalid data.");
     return response.data;
-  }
-  _checkAnonymous() {
-    if (this.anonymous) {
-      throw new Error("This method is not supported with anonymous login");
-    }
   }
   /**
    *
@@ -310,7 +343,7 @@ const _Base = class _Base {
   async _getJWT(validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/token/new`,
       headers: {
@@ -329,7 +362,7 @@ const _Base = class _Base {
   async validateSession() {
     if (!this.sessionInformation)
       return false;
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "POST",
       url: `/WebUntis/jsonrpc.do`,
       params: {
@@ -403,7 +436,6 @@ const _Base = class _Base {
    * @returns {Promise<Array>}
    */
   async getOwnTimetableForToday(validateSession = true) {
-    this._checkAnonymous();
     return await this._timetableRequest(
       this.sessionInformation.personId,
       this.sessionInformation.personType,
@@ -429,7 +461,6 @@ const _Base = class _Base {
    * @param {Boolean} [validateSession=true]
    */
   async getOwnTimetableFor(date, validateSession = true) {
-    this._checkAnonymous();
     return await this._timetableRequest(
       this.sessionInformation.personId,
       this.sessionInformation.personType,
@@ -457,7 +488,6 @@ const _Base = class _Base {
    * @returns {Promise.<Array>}
    */
   async getOwnTimetableForRange(rangeStart, rangeEnd, validateSession = true) {
-    this._checkAnonymous();
     return await this._timetableRequest(
       this.sessionInformation.personId,
       this.sessionInformation.personType,
@@ -484,7 +514,6 @@ const _Base = class _Base {
    * @returns {Promise<Array>}
    */
   async getOwnClassTimetableForToday(validateSession = true) {
-    this._checkAnonymous();
     return await this._timetableRequest(this.sessionInformation.klasseId, 1, null, null, validateSession);
   }
   /**
@@ -495,7 +524,6 @@ const _Base = class _Base {
    * @returns {Promise.<Array>}
    */
   async getOwnClassTimetableFor(date, validateSession = true) {
-    this._checkAnonymous();
     return await this._timetableRequest(this.sessionInformation.klasseId, 1, date, date, validateSession);
   }
   /**
@@ -506,7 +534,6 @@ const _Base = class _Base {
    * @param {boolean} [validateSession=true]
    */
   async getOwnClassTimetableForRange(rangeStart, rangeEnd, validateSession = true) {
-    this._checkAnonymous();
     return await this._timetableRequest(
       this.sessionInformation.klasseId,
       1,
@@ -525,7 +552,7 @@ const _Base = class _Base {
   async getHomeWorksFor(rangeStart, rangeEnd, validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/homeworks/lessons`,
       params: {
@@ -590,7 +617,7 @@ const _Base = class _Base {
   async getHomeWorkAndLessons(rangeStart, rangeEnd, validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/homeworks/lessons`,
       params: {
@@ -618,7 +645,7 @@ const _Base = class _Base {
   async getExamsForRange(rangeStart, rangeEnd, klasseId = -1, withGrades = false, validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/exams`,
       params: {
@@ -648,7 +675,7 @@ const _Base = class _Base {
   async getTimetableForWeek(date, id, type, formatId = 1, validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/public/timetable/weekly/data`,
       params: {
@@ -698,7 +725,6 @@ const _Base = class _Base {
    * @returns {Promise<WebAPITimetable[]>}
    */
   async getOwnTimetableForWeek(date, formatId = 1, validateSession = true) {
-    this._checkAnonymous();
     return await this.getTimetableForWeek(
       date,
       this.sessionInformation.personId,
@@ -801,7 +827,7 @@ const _Base = class _Base {
   async _request(method, parameter = {}, validateSession = true, url = `/WebUntis/jsonrpc.do`) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "POST",
       url,
       params: {
@@ -834,8 +860,7 @@ const _Base = class _Base {
   async getAbsentLesson(rangeStart, rangeEnd, excuseStatusId = -1, validateSession = true) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    this._checkAnonymous();
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/api/classreg/absences/students`,
       params: {
@@ -865,8 +890,7 @@ const _Base = class _Base {
   async getPdfOfAbsentLesson(rangeStart, rangeEnd, validateSession = true, excuseStatusId = -1, lateness = true, absences = true, excuseGroup = 2) {
     if (validateSession && !await this.validateSession())
       throw new Error("Current Session is not valid");
-    this._checkAnonymous();
-    const response = await this.axios({
+    const response = await this._fetch({
       method: "GET",
       url: `/WebUntis/reports.do`,
       params: {
@@ -891,246 +915,8 @@ const _Base = class _Base {
     return pdfDownloadURL;
   }
 };
-__publicField$1(_Base, "TYPES", WebUntisElementType);
+__publicField(_Base, "TYPES", WebUntisElementType);
 let Base = _Base;
-class InternalWebuntisSecretLogin extends Base {
-  constructor(school, username, password, baseurl, identity = "Awesome", disableUserAgent = false) {
-    super(school, username, password, baseurl, identity, disableUserAgent);
-  }
-  async _otpLogin(token, username, time, skipSessionInfo = false) {
-    const response = await this.axios({
-      method: "POST",
-      url: "/WebUntis/jsonrpc_intern.do",
-      params: {
-        m: "getUserData2017",
-        school: this.school,
-        v: "i2.2"
-      },
-      data: {
-        id: this.id,
-        method: "getUserData2017",
-        params: [
-          {
-            auth: {
-              clientTime: time,
-              user: username,
-              otp: token
-            }
-          }
-        ],
-        jsonrpc: "2.0"
-      }
-    });
-    if (response.data && response.data.error)
-      throw new Error("Failed to login. " + (response.data.error.message || ""));
-    if (!response.headers["set-cookie"])
-      throw new Error(`Failed to login. Server didn't return a set-cookie`);
-    if (!this._getCookieFromSetCookie(response.headers["set-cookie"]))
-      throw new Error("Failed to login. Server didn't return a session id.");
-    const sessionId = this._getCookieFromSetCookie(response.headers["set-cookie"]);
-    this.sessionInformation = {
-      sessionId
-    };
-    if (skipSessionInfo)
-      return this.sessionInformation;
-    const appConfigUrl = `/WebUntis/api/app/config`;
-    const configResponse = await this.axios({
-      method: "GET",
-      url: appConfigUrl,
-      headers: {
-        Cookie: this._buildCookies()
-      }
-    });
-    if (typeof configResponse.data !== "object" || typeof configResponse.data.data !== "object")
-      throw new Error("Failed to fetch app config while login. data (type): " + typeof response.data);
-    if (configResponse.data.data && configResponse.data.data.loginServiceConfig && configResponse.data.data.loginServiceConfig.user && !Number.isInteger(configResponse.data.data.loginServiceConfig.user.personId))
-      throw new Error("Invalid personId. personId: " + configResponse.data.data.loginServiceConfig.user.personId);
-    const webUntisLoginServiceUser = configResponse.data.data.loginServiceConfig.user;
-    if (!Array.isArray(webUntisLoginServiceUser.persons))
-      throw new Error("Invalid person array. persons (type): " + typeof webUntisLoginServiceUser.persons);
-    const person = webUntisLoginServiceUser.persons.find(
-      (value) => value.id === configResponse.data.data.loginServiceConfig.user.personId
-    );
-    if (!person)
-      throw new Error("Can not find person in person array.");
-    if (!Number.isInteger(person.type))
-      throw new Error("Invalid person type. type (type): " + person.type);
-    this.sessionInformation = {
-      sessionId,
-      personType: person.type,
-      personId: configResponse.data.data.loginServiceConfig.user.personId
-    };
-    try {
-      const dayConfigUrl = `/WebUntis/api/daytimetable/config`;
-      const dayConfigResponse = await this.axios({
-        method: "GET",
-        url: dayConfigUrl,
-        headers: {
-          Cookie: this._buildCookies()
-        }
-      });
-      if (typeof dayConfigResponse.data !== "object" || typeof dayConfigResponse.data.data !== "object")
-        throw new Error();
-      if (!Number.isInteger(dayConfigResponse.data.data.klasseId))
-        throw new Error();
-      this.sessionInformation = {
-        sessionId,
-        personType: person.type,
-        personId: configResponse.data.data.loginServiceConfig.user.personId,
-        klasseId: dayConfigResponse.data.data.klasseId
-      };
-    } catch (e) {
-    }
-    return this.sessionInformation;
-  }
-  /**
-   *
-   * @param {Array} setCookieArray
-   * @param {string} [cookieName="JSESSIONID"]
-   * @return {string|boolean}
-   * @private
-   */
-  _getCookieFromSetCookie(setCookieArray, cookieName = "JSESSIONID") {
-    if (!setCookieArray)
-      return;
-    for (let i = 0; i < setCookieArray.length; i++) {
-      const setCookie = setCookieArray[i];
-      if (!setCookie)
-        continue;
-      let cookieParts = setCookie.split(";");
-      if (!cookieParts || !Array.isArray(cookieParts))
-        continue;
-      for (let cookie of cookieParts) {
-        cookie = cookie.trim();
-        cookie = cookie.replace(/;/gm, "");
-        const [Key, Value] = cookie.split("=");
-        if (!Key || !Value)
-          continue;
-        if (Key === cookieName)
-          return Value;
-      }
-    }
-  }
-}
 
-var __defProp = Object.defineProperty;
-var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-var __publicField = (obj, key, value) => {
-  __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-  return value;
-};
-class WebUntisSecretAuth extends InternalWebuntisSecretLogin {
-  /**
-   *
-   * @constructor
-   * @augments WebUntis
-   * @param {string} school The school identifier
-   * @param {string} user
-   * @param {string} secret
-   * @param {string} baseurl Just the host name of your WebUntis (Example: mese.webuntis.com)
-   * @param {string} [identity="Awesome"] A identity like: MyAwesomeApp
-   * @param {Object} authenticator Custom otplib v12 instance. Default will use the default otplib configuration.
-   * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
-   */
-  constructor(school, user, secret, baseurl, identity = "Awesome", authenticator, disableUserAgent = false) {
-    super(school, user, null, baseurl, identity, disableUserAgent);
-    __publicField(this, "secret");
-    __publicField(this, "authenticator");
-    this.secret = secret;
-    this.authenticator = authenticator;
-    if (!authenticator) {
-      if ("import" in globalThis) {
-        throw new Error(
-          "You need to provide the otplib object by yourself. We can not eval the require in ESM mode."
-        );
-      }
-      const { authenticator } = eval("require('otplib')");
-      this.authenticator = authenticator;
-    }
-  }
-  // @ts-ignore
-  async login() {
-    const token = this.authenticator.generate(this.secret);
-    const time = (/* @__PURE__ */ new Date()).getTime();
-    return await this._otpLogin(token, this.username, time);
-  }
-}
-
-class WebUntisQR extends WebUntisSecretAuth {
-  /**
-   * Use the data you get from a WebUntis QR code
-   * @constructor
-   * @param {string} QRCodeURI A WebUntis uri. This is the data you get from the QR Code from the webuntis webapp under profile->Data access->Display
-   * @param {string} [identity="Awesome"]  A identity like: MyAwesomeApp
-   * @param {Object} authenticator Custom otplib v12 instance. Default will use the default otplib configuration.
-   * @param {Object} URL Custom whatwg url implementation. Default will use the nodejs implementation.
-   * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
-   */
-  constructor(QRCodeURI, identity, authenticator, URL, disableUserAgent = false) {
-    let URLImplementation = URL;
-    if (!URL) {
-      if ("import" in globalThis) {
-        throw new Error(
-          "You need to provide the URL object by yourself. We can not eval the require in ESM mode."
-        );
-      }
-      URLImplementation = eval("require('url').URL");
-    }
-    const uri = new URLImplementation(QRCodeURI);
-    super(
-      uri.searchParams.get("school"),
-      uri.searchParams.get("user"),
-      uri.searchParams.get("key"),
-      uri.searchParams.get("url"),
-      identity,
-      authenticator,
-      disableUserAgent
-    );
-  }
-}
-
-class WebUntisAnonymousAuth extends InternalWebuntisSecretLogin {
-  /**
-   *
-   * @param {string} school
-   * @param {string} baseurl
-   * @param {string} [identity='Awesome']
-   * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
-   */
-  constructor(school, baseurl, identity = "Awesome", disableUserAgent = false) {
-    super(school, null, null, baseurl, identity, disableUserAgent);
-    this.username = "#anonymous#";
-    this.anonymous = true;
-  }
-  async login() {
-    const url = `/WebUntis/jsonrpc_intern.do`;
-    const response = await this.axios({
-      method: "POST",
-      url,
-      params: {
-        m: "getAppSharedSecret",
-        school: this.school,
-        v: "i3.5"
-      },
-      data: {
-        id: this.id,
-        method: "getAppSharedSecret",
-        params: [
-          {
-            userName: "#anonymous#",
-            password: ""
-          }
-        ],
-        jsonrpc: "2.0"
-      }
-    });
-    if (response.data && response.data.error)
-      throw new Error("Failed to login. " + (response.data.error.message || ""));
-    const otp = 100170;
-    const time = (/* @__PURE__ */ new Date()).getTime();
-    return await this._otpLogin(otp, this.username, time, true);
-  }
-}
-
-export { Base, InternalWebuntisSecretLogin, Base as WebUntis, WebUntisAnonymousAuth, WebUntisDay, WebUntisElementType, WebUntisQR, WebUntisSecretAuth };
+export { Base, Base as WebUntis, WebUntisDay, WebUntisElementType };
 //# sourceMappingURL=webuntis.mjs.map

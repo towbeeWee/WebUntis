@@ -1,9 +1,145 @@
-const MockAdapter = require('axios-mock-adapter');
-const axios = require('axios');
+
+class MockAdapter {
+    constructor() {
+        this.history = { post: [], get: [] };
+        this.postHandlers = [];
+        this.getHandlers = [];
+
+        global.fetch = jest.fn(async (url, options) => {
+            const method = options?.method?.toLowerCase() || 'get';
+
+            // push to history. We need to parse body (data) so old tests still work
+            let data = undefined;
+            if (options?.body) {
+                try {
+                    data = JSON.parse(options.body);
+                } catch(e) {
+                    data = options.body;
+                }
+            } else if (method === 'post' && !options?.body && options?.data) {
+                 // in case some tests pass data directly? no fetch passes body
+            }
+
+            // convert URLSearchParams to params if it's in the url
+            // Actually old history had data as string because axios doesn't parse history data back unless JSON?
+            // Wait, axios history.post[x].data is a JSON string!
+            let historyData = options?.body;
+
+            this.history[method].push({
+                url,
+                data: historyData,
+                headers: options?.headers
+            });
+
+            let handlers = method === 'post' ? this.postHandlers : this.getHandlers;
+
+            // find matching handler
+            for (const handler of handlers) {
+                let matchUrl = false;
+                if (handler.url instanceof RegExp) {
+                    matchUrl = handler.url.test(url);
+                } else {
+                    matchUrl = url.includes(handler.url);
+                }
+
+                let matchBody = true;
+                if (handler.bodyMatcher && data) {
+                    // bodyMatcher is expect.objectContaining or similar
+                    try {
+                        // expect(data).toMatchObject(handler.bodyMatcher) is what jest does,
+                        // but here we just need to check if the mocked object matches
+                        if (handler.bodyMatcher.sample) {
+                           for (const key of Object.keys(handler.bodyMatcher.sample)) {
+                               if (data[key] !== handler.bodyMatcher.sample[key]) {
+                                   matchBody = false;
+                               }
+                           }
+                        }
+                    } catch(e) {}
+                }
+
+                if (matchUrl && matchBody) {
+                    let responseData = typeof handler.replyData === 'function' ? handler.replyData() : handler.replyData;
+
+                    if (handler.once) {
+                        handlers.splice(handlers.indexOf(handler), 1);
+                    }
+
+                    const res = {
+                        ok: handler.status >= 200 && handler.status < 300,
+                        status: handler.status,
+                        headers: { get: (k) => k.toLowerCase() === 'content-type' ? 'application/json' : null, forEach: (cb) => { cb('application/json', 'content-type'); } },
+                        json: async () => responseData,
+                        text: async () => JSON.stringify(responseData),
+                        clone: function() { return this; }
+                    };
+                    return res;
+                }
+            }
+
+            // default response if no mock
+            return {
+                ok: true,
+                status: 200,
+                headers: { get: (k) => k.toLowerCase() === 'content-type' ? 'application/json' : null, forEach: (cb) => { cb('application/json', 'content-type'); } },
+                json: async () => ({}),
+                text: async () => "{}",
+                clone: function() { return this; }
+            };
+        });
+    }
+
+    onPost(url, bodyMatcher) {
+        const handler = { url, bodyMatcher };
+        return {
+            reply: (status, data) => {
+                handler.status = status;
+                handler.replyData = data;
+                handler.once = false;
+                this.postHandlers.push(handler);
+                return this;
+            },
+            replyOnce: (status, data) => {
+                handler.status = status;
+                handler.replyData = data;
+                handler.once = true;
+                this.postHandlers.push(handler);
+                return this;
+            }
+        };
+    }
+
+    onGet(url) {
+        const handler = { url };
+        return {
+            reply: (status, data) => {
+                handler.status = status;
+                handler.replyData = data;
+                handler.once = false;
+                this.getHandlers.push(handler);
+                return this;
+            },
+            replyOnce: (status, data) => {
+                handler.status = status;
+                handler.replyData = data;
+                handler.once = true;
+                this.getHandlers.push(handler);
+                return this;
+            }
+        };
+    }
+
+    reset() {
+        this.history = { post: [], get: [] };
+        this.postHandlers = [];
+        this.getHandlers = [];
+    }
+}
+
 const cases = require('jest-in-case');
 const { WebUntis } = require('../dist/webuntis.js');
 
-const mockAxios = new MockAdapter(axios);
+const mockAxios = new MockAdapter();
 const mockResponse = {
     result: {
         sessionId: '123',
@@ -408,8 +544,8 @@ cases(
         expect(await untis.getHomeWorksFor(dateStart, dateEnd, validate)).toEqual({
             homeworks: {},
         });
-        expect(mockAxios.history.get[0].params.startDate).toMatch('20191113');
-        expect(mockAxios.history.get[0].params.endDate).toMatch('20191117');
+        expect((mockAxios.history.get[0].params || Object.fromEntries(new URL(mockAxios.history.get[0].url).searchParams)).startDate).toMatch('20191113');
+        expect((mockAxios.history.get[0].params || Object.fromEntries(new URL(mockAxios.history.get[0].url).searchParams)).endDate).toMatch('20191117');
     },
     [
         { name: 'with validate', validate: true },
@@ -583,8 +719,8 @@ cases(
         expect(await untis.getHomeWorkAndLessons(dateStart, dateEnd, validate)).toEqual({
             homeworks: {},
         });
-        expect(mockAxios.history.get[0].params.startDate).toMatch('20191113');
-        expect(mockAxios.history.get[0].params.endDate).toMatch('20191117');
+        expect((mockAxios.history.get[0].params || Object.fromEntries(new URL(mockAxios.history.get[0].url).searchParams)).startDate).toMatch('20191113');
+        expect((mockAxios.history.get[0].params || Object.fromEntries(new URL(mockAxios.history.get[0].url).searchParams)).endDate).toMatch('20191117');
     },
     [
         { name: 'with validate', validate: true },
