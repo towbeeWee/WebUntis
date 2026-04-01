@@ -1,7 +1,3 @@
-import { AxiosInstance } from 'axios';
-import { authenticator } from 'otplib';
-import { URL } from 'url';
-
 interface SchoolYear {
     name: string;
     id: number;
@@ -318,8 +314,8 @@ declare class Base {
     cookies: string[];
     id: string;
     sessionInformation: SessionInformation | null;
-    anonymous: boolean;
-    axios: AxiosInstance;
+    disableUserAgent: boolean;
+    private _fetch;
     static TYPES: typeof WebUntisElementType;
     /**
      *
@@ -366,7 +362,6 @@ declare class Base {
      * Get Inbox
      */
     getInbox(validateSession?: boolean): Promise<Inbox>;
-    private _checkAnonymous;
     /**
      *
      * @returns {string}
@@ -622,69 +617,5 @@ declare class Base {
      */
     getPdfOfAbsentLesson(rangeStart: Date, rangeEnd: Date, validateSession?: boolean, excuseStatusId?: number, lateness?: boolean, absences?: boolean, excuseGroup?: number): Promise<string>;
 }
-/**
- * @private
- */
-declare class InternalWebuntisSecretLogin extends Base {
-    constructor(school: string, username: string, password: string, baseurl: string, identity?: string, disableUserAgent?: boolean);
-    _otpLogin(token: number | string, username: string, time: number, skipSessionInfo?: boolean): Promise<SessionInformation>;
-    /**
-     *
-     * @param {Array} setCookieArray
-     * @param {string} [cookieName="JSESSIONID"]
-     * @return {string|boolean}
-     * @private
-     */
-    _getCookieFromSetCookie(setCookieArray?: string[], cookieName?: string): string | undefined;
-}
 
-type Authenticator = typeof authenticator;
-declare class WebUntisSecretAuth extends InternalWebuntisSecretLogin {
-    private readonly secret;
-    private authenticator;
-    /**
-     *
-     * @constructor
-     * @augments WebUntis
-     * @param {string} school The school identifier
-     * @param {string} user
-     * @param {string} secret
-     * @param {string} baseurl Just the host name of your WebUntis (Example: mese.webuntis.com)
-     * @param {string} [identity="Awesome"] A identity like: MyAwesomeApp
-     * @param {Object} authenticator Custom otplib v12 instance. Default will use the default otplib configuration.
-     * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
-     */
-    constructor(school: string, user: string, secret: string, baseurl: string, identity: string | undefined, authenticator: Authenticator, disableUserAgent?: boolean);
-    login(): Promise<SessionInformation>;
-}
-
-/**
- * @private
- */
-type URLClass = typeof URL;
-declare class WebUntisQR extends WebUntisSecretAuth {
-    /**
-     * Use the data you get from a WebUntis QR code
-     * @constructor
-     * @param {string} QRCodeURI A WebUntis uri. This is the data you get from the QR Code from the webuntis webapp under profile->Data access->Display
-     * @param {string} [identity="Awesome"]  A identity like: MyAwesomeApp
-     * @param {Object} authenticator Custom otplib v12 instance. Default will use the default otplib configuration.
-     * @param {Object} URL Custom whatwg url implementation. Default will use the nodejs implementation.
-     * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
-     */
-    constructor(QRCodeURI: string, identity: string, authenticator: Authenticator, URL?: URLClass, disableUserAgent?: boolean);
-}
-
-declare class WebUntisAnonymousAuth extends InternalWebuntisSecretLogin {
-    /**
-     *
-     * @param {string} school
-     * @param {string} baseurl
-     * @param {string} [identity='Awesome']
-     * @param {boolean} [disableUserAgent=false] If this is true, axios will not send a custom User-Agent
-     */
-    constructor(school: string, baseurl: string, identity?: string, disableUserAgent?: boolean);
-    login(): Promise<SessionInformation>;
-}
-
-export { type Absence, type Absences, type Authenticator, Base, type CodesEntity, type ColorEntity, type Department, type Exam, type Excuse, type Holiday, type Homework, type Inbox, type Inboxmessage, InternalWebuntisSecretLogin, type Klasse, type Lesson, type LsEntity, type MessagesOfDay, type Messagesender, type NewsWidget, type Room, type SchoolYear, type ShortData, type StatusData, type Student, type Subject, type Teacher, type TimeUnit, type Timegrid, type URLClass, type WebAPITimetable, type WebElement, type WebElementData, Base as WebUntis, WebUntisAnonymousAuth, WebUntisDay, WebUntisElementType, WebUntisQR, WebUntisSecretAuth };
+export { type Absence, type Absences, Base, type CodesEntity, type ColorEntity, type Department, type Exam, type Excuse, type Holiday, type Homework, type Inbox, type Inboxmessage, type Klasse, type Lesson, type LsEntity, type MessagesOfDay, type Messagesender, type NewsWidget, type Room, type SchoolYear, type ShortData, type StatusData, type Student, type Subject, type Teacher, type TimeUnit, type Timegrid, type WebAPITimetable, type WebElement, type WebElementData, Base as WebUntis, WebUntisDay, WebUntisElementType };
